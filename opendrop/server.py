@@ -40,14 +40,23 @@ logger = logging.getLogger(__name__)
 def _dvzip_decompress(data):
     """
     Inverse of the client's DVZip compressor: a sequence of
-    [4-byte big-endian compressed-length][zlib-compressed block] records.
+    [4-byte big-endian length][payload] records. When the top bit
+    (0x80000000) of the length is set, the payload is stored raw
+    (uncompressed, used by Apple senders for incompressible data);
+    otherwise it is a zlib stream.
     """
     out = io.BytesIO()
     offset = 0
     while offset < len(data):
-        length = struct.unpack(">I", data[offset : offset + 4])[0]
+        if offset + 4 > len(data):
+            raise ValueError("Truncated DVZip record header")
+        header = struct.unpack(">I", data[offset : offset + 4])[0]
         offset += 4
-        out.write(zlib.decompress(data[offset : offset + length]))
+        length = header & 0x7FFFFFFF
+        if offset + length > len(data):
+            raise ValueError("Truncated DVZip record payload")
+        segment = data[offset : offset + length]
+        out.write(segment if header & 0x80000000 else zlib.decompress(segment))
         offset += length
     return out.getvalue()
 
@@ -293,15 +302,15 @@ class AirDropServerHandler(BaseHTTPRequestHandler):
         raw_body = self._read_request_body()
         AirDropUtil.write_debug(self.config, raw_body, "receive_upload_request.bin")
 
-        if content_type == "application/x-dvzip":
-            cpio_data = _dvzip_decompress(raw_body)
-        else:
-            # application/x-cpio: libarchive's stream_reader auto-detects
-            # gzip (or no compression at all) from the data itself, so no
-            # Content-Encoding header is needed -- real senders don't send one.
-            cpio_data = raw_body
-
         try:
+            if content_type == "application/x-dvzip":
+                cpio_data = _dvzip_decompress(raw_body)
+            else:
+                # application/x-cpio: libarchive's stream_reader auto-detects
+                # gzip (or no compression at all) from the data itself, so no
+                # Content-Encoding header is needed -- real senders don't send one.
+                cpio_data = raw_body
+
             with libarchive.read.stream_reader(io.BytesIO(cpio_data)) as archive:
                 libarchive.extract.extract_entries(archive, 0)
         except Exception as e:
