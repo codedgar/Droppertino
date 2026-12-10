@@ -136,7 +136,7 @@ class AirDropClient:
                 self.receiver_host,
                 self.receiver_port,
                 interface_name=self.config.interface,
-                context=self.config.get_ssl_context(),
+                context=self.config.get_client_ssl_context(),
                 timeout=30,
             )
         self.http_conn.request("POST", url, body=body, headers=_headers)
@@ -312,9 +312,9 @@ class HTTPSConnectionAWDL(HTTPSConnection):
 
         # Python 3.12+ removed key_file/cert_file/check_hostname from
         # HTTPSConnection.__init__ entirely (they were deprecated since 3.6).
-        # The cert/key are already loaded into the SSLContext via
-        # load_cert_chain(), so just set check_hostname on the context
-        # directly instead of passing it through to super().__init__().
+        # Any client cert/key is loaded into the SSLContext by
+        # get_client_ssl_context() when needed, so just set check_hostname on
+        # the context directly instead of passing it through to super().__init__().
         if check_hostname is not None and context is not None:
             context.check_hostname = check_hostname
 

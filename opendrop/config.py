@@ -168,3 +168,22 @@ class AirDropConfig:
             ssl.CERT_NONE
         )  # we accept self-signed certificates as does Apple
         return ctx
+
+    def get_client_ssl_context(self):
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+        ctx.check_hostname = False
+        ctx.load_verify_locations(cafile=self.root_ca_file)
+        ctx.verify_mode = (
+            ssl.CERT_NONE
+        )  # we accept self-signed certificates as does Apple
+        # Only present a client certificate when extracted Apple credentials
+        # are configured (indicated by validation_record.cms, required for
+        # Contacts Only mode). Presenting OpenDrop's self-signed certificate
+        # as a client cert causes modern macOS receivers (macOS 15+) to abort
+        # the TLS handshake with errSSLBadCert (-9808) /
+        # SSLV3_ALERT_BAD_CERTIFICATE, whereas presenting no client
+        # certificate succeeds in Everyone mode.
+        if self.record_data:
+            ctx.load_cert_chain(self.cert_file, keyfile=self.key_file)
+        return ctx
