@@ -1,7 +1,7 @@
 # Droppertino
 
 ![Status](https://img.shields.io/badge/status-personal%20project-blue)
-![Python](https://img.shields.io/badge/python-3-brightgreen)
+![Python](https://img.shields.io/badge/python-3.11%2B-brightgreen)
 ![License](https://img.shields.io/badge/license-GPLv3-blue)
 
 Send and receive files, folders, photos, and links between Linux and nearby Macs and iPhones over AirDrop.
@@ -23,7 +23,7 @@ Droppertino is a fork of [OpenDrop](https://github.com/seemoo-lab/opendrop). It 
 |---|---|
 | Linux | With [OWL](https://github.com/seemoo-lab/owl), an open implementation of Apple Wireless Direct Link (AWDL) |
 | Wi-Fi card | Supports monitor mode and frame injection. Cards without active monitor mode (such as rtw89) need the hidden access point in [contrib/linux](contrib/linux). |
-| Python | Python 3 with [libarchive](https://www.libarchive.org) |
+| Python | Python 3.11 or later with [libarchive](https://www.libarchive.org) |
 | Apple devices | AirDrop set to **Everyone**. Contacts Only isn't supported. |
 
 Known to work: Arch Linux with a Realtek RTL8851BE (rtw89), sending to and receiving from macOS 27 and iPhone.

@@ -26,7 +26,6 @@ import socket
 import struct
 import time
 import ssl
-import uuid
 import shutil
 import threading
 import tempfile
