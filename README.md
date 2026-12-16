@@ -17,6 +17,17 @@ Droppertino is a fork of [OpenDrop](https://github.com/seemoo-lab/opendrop). It 
 - **Accept or decline.** An optional hook asks before each transfer and shows a notification when files arrive.
 - **Share sheet.** Right-click files in Dolphin and choose *Share with AirDrop* (see [contrib/linux](contrib/linux)).
 
+## Screenshots
+
+<p>
+  <img src="docs/images/share-photo.png" alt="The share sheet with a photo ready to send and a MacBook Pro listed" width="49%">
+  <img src="docs/images/share-sent.png" alt="The share sheet showing Sent under the MacBook Pro after sending a folder" width="49%">
+</p>
+<p>
+  <img src="docs/images/notification-ask.png" alt="A notification asking to accept or decline a photo from an iPhone" width="49%">
+  <img src="docs/images/notification-received.png" alt="A notification for a received photo with Open and Show in Folder buttons" width="49%">
+</p>
+
 ## Requirements
 
 | Requirement | Details |
