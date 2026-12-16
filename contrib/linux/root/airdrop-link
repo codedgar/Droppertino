@@ -1,0 +1,28 @@
+#!/bin/bash
+# AirDrop Wi-Fi link (root). Installed to /usr/local/lib/airdrop/airdrop-link, run by airdrop-link.service.
+#   start: hidden AP on wlp9s0 (the card acknowledges frames to its own MAC in hardware) + monitor vif mon0 + OWL (AWDL) -> awdl0
+#   stop:  remove mon0, put wlp9s0 back to managed
+IF=wlp9s0
+case "$1" in
+start)
+    set -e
+    iw dev mon0 del 2>/dev/null || true
+    ip link set "$IF" down
+    iw dev "$IF" set type managed
+    hostapd -B -P /run/airdrop-hostapd.pid /etc/airdrop/hostapd.conf
+    for i in $(seq 1 20); do iw dev "$IF" info | grep -q 'type AP' && break; sleep 0.25; done
+    iw dev "$IF" interface add mon0 type monitor flags otherbss control
+    ip link set mon0 address "$(cat /sys/class/net/$IF/address)" 2>/dev/null || true
+    ip link set mon0 up
+    exec /usr/local/lib/airdrop/owl -i mon0 -c 149 -N
+    ;;
+stop)
+    [ -f /run/airdrop-hostapd.pid ] && kill "$(cat /run/airdrop-hostapd.pid)" 2>/dev/null
+    rm -f /run/airdrop-hostapd.pid
+    iw dev mon0 del 2>/dev/null
+    ip link set "$IF" down 2>/dev/null
+    iw dev "$IF" set type managed 2>/dev/null
+    exit 0
+    ;;
+*) echo "usage: $0 start|stop"; exit 2 ;;
+esac

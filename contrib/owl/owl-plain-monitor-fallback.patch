@@ -1,0 +1,59 @@
+diff --git a/daemon/netutils.c b/daemon/netutils.c
+index 5ce37d3..01513b5 100644
+--- a/daemon/netutils.c
++++ b/daemon/netutils.c
+@@ -199,7 +199,7 @@ out:
+ 	return err;
+ }
+ 
+-int set_monitor_mode(int ifindex) {
++static int set_monitor_mode_flags(int ifindex, int active) {
+ 	int err = 0;
+ 	struct nl_msg *m = NULL;
+ 	struct nl_msg *flags = NULL;
+@@ -216,16 +216,18 @@ int set_monitor_mode(int ifindex) {
+ 	NLA_PUT_U32(m, NL80211_ATTR_IFINDEX, ifindex);
+ 	NLA_PUT_U32(m, NL80211_ATTR_IFTYPE, NL80211_IFTYPE_MONITOR);
+ 
+-	flags = nlmsg_alloc();
+-	if (!flags) {
+-		log_error("Could not allocate netlink message");
+-		err = -ENOMEM;
+-		goto out;
++	if (active) {
++		flags = nlmsg_alloc();
++		if (!flags) {
++			log_error("Could not allocate netlink message");
++			err = -ENOMEM;
++			goto out;
++		}
++		NLA_PUT_FLAG(flags, NL80211_MNTR_FLAG_ACTIVE);
++		nla_put_nested(m, NL80211_ATTR_MNTR_FLAGS, flags);
++		nlmsg_free(flags);
++		flags = 0;
+ 	}
+-	NLA_PUT_FLAG(flags, NL80211_MNTR_FLAG_ACTIVE);
+-	nla_put_nested(m, NL80211_ATTR_MNTR_FLAGS, flags);
+-	nlmsg_free(flags);
+-	flags = 0;
+ 
+ 	err = nl_send_auto(nl80211_state.socket, m);
+ 	if (err < 0) {
+@@ -252,6 +254,17 @@ out:
+ 	return err;
+ }
+ 
++/* Cards without active monitor support (e.g. rtw89) reject the ACTIVE flag with
++ * EOPNOTSUPP. Plain monitor mode runs there, but it doesn't acknowledge frames. */
++int set_monitor_mode(int ifindex) {
++	int err = set_monitor_mode_flags(ifindex, 1);
++	if (err < 0) {
++		log_warn("Active monitor mode not supported, falling back to plain monitor mode");
++		err = set_monitor_mode_flags(ifindex, 0);
++	}
++	return err;
++}
++
+ #define BIT(x) (1ULL<<(x))
+ 
+ struct channels_ctx {

@@ -110,6 +110,76 @@ class AirDropBrowser:
             self.callback_remove(info)
 
 
+
+def transfer_names(files):
+    """
+    Top-level names for the items of one transfer, as the receiver will see
+    them: the base names, made unique Finder-style ("photo 2.jpg") when two
+    selected items from different folders share a name.
+    """
+    names, seen = [], set()
+    for f in files:
+        name = os.path.basename(os.path.normpath(f))
+        base, ext = os.path.splitext(name)
+        candidate, n = name, 2
+        while candidate in seen:
+            candidate = f"{base} {n}{ext}"
+            n += 1
+        seen.add(candidate)
+        names.append(candidate)
+    return names
+
+
+def transfer_size(path):
+    """Size of a file, or of everything inside a folder (symlinks are skipped)."""
+    if not os.path.isdir(path):
+        return os.path.getsize(path)
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            full = os.path.join(root, name)
+            if not os.path.islink(full):
+                total += os.path.getsize(full)
+    return total
+
+
+def build_upload_body(files, receiver_flags=None):
+    """
+    Build the /Upload body for a list of files and folders: one cpio archive
+    with every item at the top level (folders recursively), DVZip-compressed
+    when the receiver advertises SUPPORTS_DVZIP (or its flags are unknown,
+    since every receiver verified so far advertises it), otherwise plain gzip.
+    Returns (body, content_type).
+    """
+    stream = io.BytesIO()
+    with libarchive.custom_writer(
+        stream.write,
+        "cpio",
+        archive_write_class=AbsArchiveWrite,
+    ) as archive:
+        for f, name in zip(files, transfer_names(files)):
+            top = os.path.join(".", name)
+            archive.add_abs_file(f, top)
+            if not os.path.isdir(f):
+                continue
+            for root, dirs, names in os.walk(f):
+                dirs.sort()
+                rel = os.path.relpath(root, f)
+                for entry in sorted(dirs) + sorted(names):
+                    full = os.path.join(root, entry)
+                    if os.path.islink(full):
+                        continue  # don't follow or send symlinks
+                    archive.add_abs_file(full, os.path.normpath(os.path.join(top, rel, entry)))
+    cpio_data = stream.getvalue()
+
+    supports_dvzip = receiver_flags is None or bool(
+        receiver_flags & AirDropReceiverFlags.SUPPORTS_DVZIP
+    )
+    if supports_dvzip:
+        return _dvzip_compress(cpio_data), "application/x-dvzip"
+    return gzip.compress(cpio_data), "application/x-cpio"
+
+
 class AirDropClient:
     def __init__(self, config, receiver, receiver_flags=None):
         self.config = config
@@ -119,7 +189,13 @@ class AirDropClient:
         self.http_conn = None
         self.transfer_id = None
 
-    def send_POST(self, url, body, headers=None):
+    # The receiver answers /Ask only after a person clicks Accept or Decline;
+    # macOS waits minutes for that, so the default socket timeout is too short.
+    ask_timeout = 180
+    # /Upload: allow for slow AWDL links (at least 200 kB/s) on top of the default.
+    upload_min_rate = 200_000
+
+    def send_POST(self, url, body, headers=None, timeout=None):
         logger.debug(f"Send {url} request")
 
         AirDropUtil.write_debug(
@@ -139,8 +215,18 @@ class AirDropClient:
                 context=self.config.get_client_ssl_context(),
                 timeout=30,
             )
-        self.http_conn.request("POST", url, body=body, headers=_headers)
-        http_resp = self.http_conn.getresponse()
+        if timeout is not None:
+            # Covers sending the body too: Python's socket timeout bounds a whole
+            # sendall(), so a large upload needs more than the default 30 s.
+            if self.http_conn.sock is None:
+                self.http_conn.connect()
+            self.http_conn.sock.settimeout(timeout)
+        try:
+            self.http_conn.request("POST", url, body=body, headers=_headers)
+            http_resp = self.http_conn.getresponse()
+        finally:
+            if timeout is not None and self.http_conn.sock is not None:
+                self.http_conn.sock.settimeout(self.http_conn.timeout)
 
         response_bytes = http_resp.read()
         AirDropUtil.write_debug(
@@ -184,15 +270,19 @@ class AirDropClient:
         if self.config.record_data:
             ask_body["SenderRecordData"] = self.config.record_data
 
+        def _sniff(file):
+            with open(file, "rb") as fh:
+                return fleep.get(fh.read(128))
+
         def file_entries(files):
-            for file in files:
-                file_name = os.path.basename(file)
+            for file, file_name in zip(files, transfer_names(files)):
+                is_dir = os.path.isdir(file)
                 file_entry = {
                     "FileName": file_name,
-                    "FileType": AirDropUtil.get_uti_type_for_file(file, flp),
+                    "FileType": "public.folder" if is_dir else AirDropUtil.get_uti_type_for_file(file, _sniff(file)),
                     "FileBomPath": os.path.join(".", file_name),
-                    "FileIsDirectory": os.path.isdir(file_name),
-                    "FileSize": os.path.getsize(file),
+                    "FileIsDirectory": is_dir,
+                    "FileSize": transfer_size(file),
                     "ShouldConvertMediaFormats": False,
                 }
                 yield file_entry
@@ -202,12 +292,15 @@ class AirDropClient:
         if is_url:
             ask_body["Items"] = file_path
         else:
-            # generate icon for first file
-            with open(file_path[0], "rb") as f:
-                file_header = f.read(128)
-                flp = fleep.get(file_header)
-                if not icon and len(flp.mime) > 0 and "image" in flp.mime[0]:
-                    icon = AirDropUtil.generate_file_icon(f.name)
+            # generate icon from the first regular file (folders have no preview)
+            first = next((f for f in file_path if os.path.isfile(f)), None)
+            file_header = b""
+            if first is not None:
+                with open(first, "rb") as f:
+                    file_header = f.read(128)
+            flp = fleep.get(file_header)
+            if first is not None and not icon and len(flp.mime) > 0 and "image" in flp.mime[0]:
+                icon = AirDropUtil.generate_file_icon(first)
             ask_body["Files"] = [e for e in file_entries(file_path)]
         if icon:
             ask_body["FileIcon"] = icon
@@ -215,54 +308,28 @@ class AirDropClient:
         ask_binary = plistlib.dumps(
             ask_body, fmt=plistlib.FMT_BINARY  # pylint: disable=no-member
         )
-        success, _ = self.send_POST("/Ask", ask_binary)
+        success, _ = self.send_POST("/Ask", ask_binary, timeout=self.ask_timeout)
 
         return success
 
     def send_upload(self, file_path, is_url=False):
         """
-        Send a file to a receiver.
+        Send one file, or a list of files as a single transfer (one archive),
+        to a receiver that accepted the matching /Ask.
         """
         # Don't send an upload request if we just sent a link
         if is_url:
             return
 
-        # Create archive in memory (raw cpio, no filter -- we DVZip-compress
-        # it ourselves below to match what current receivers expect).
-        stream = io.BytesIO()
-        with libarchive.custom_writer(
-            stream.write,
-            "cpio",
-            archive_write_class=AbsArchiveWrite,
-        ) as archive:
-            for f in [file_path]:
-                ff = os.path.basename(f)
-                archive.add_abs_file(f, os.path.join(".", ff))
-        stream.seek(0)
-        cpio_data = stream.read()
-
-        # Receivers advertise DVZip support via a discovery flag bit; use
-        # it when we know the receiver supports it (flags unknown entirely
-        # is treated the same way, since every receiver we've verified this
-        # against advertises it). Otherwise fall back to the original plain
-        # gzip + Content-Length path, since we have no way to confirm a
-        # receiver that doesn't advertise SUPPORTS_DVZIP can parse it.
-        supports_dvzip = self.receiver_flags is None or bool(
-            self.receiver_flags & AirDropReceiverFlags.SUPPORTS_DVZIP
-        )
-        if supports_dvzip:
-            data = _dvzip_compress(cpio_data)
-            content_type = "application/x-dvzip"
-        else:
-            data = gzip.compress(cpio_data)
-            content_type = "application/x-cpio"
-
+        files = [file_path] if isinstance(file_path, str) else list(file_path)
+        data, content_type = build_upload_body(files, self.receiver_flags)
         headers = {
             "Content-Type": content_type,
-            "TotalBytes": str(os.path.getsize(file_path)),
+            "TotalBytes": str(sum(transfer_size(f) for f in files)),
             "TransferID": self.transfer_id,
         }
-        success, _ = self.send_POST("/Upload", data, headers=headers)
+        timeout = 30 + len(data) / self.upload_min_rate
+        success, _ = self.send_POST("/Upload", data, headers=headers, timeout=timeout)
 
         # TODO better: write archive chunk whenever send_POST does a read to avoid having the whole archive in memory
 

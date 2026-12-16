@@ -60,7 +60,7 @@ class AirDropConfig:
         computer_name=None,
         computer_model=None,
         server_port=8771,
-        airdrop_dir="~/.opendrop",
+        airdrop_dir="~/.droppertino",
         service_id=None,
         email=None,
         phone=None,
@@ -78,7 +78,7 @@ class AirDropConfig:
             computer_name = host_name
         self.computer_name = computer_name
         if computer_model is None:
-            computer_model = "OpenDrop"
+            computer_model = "MacBookPro18,3"  # macOS hides receivers whose model id it does not recognise
         self.computer_model = computer_model
         self.port = server_port
 
@@ -100,13 +100,14 @@ class AirDropConfig:
             phone = []
         self.phone = phone
 
-        # Bare minimum, we currently do not support anything else
-        self.flags = (
-            AirDropReceiverFlags.SUPPORTS_MIXED_TYPES
-            | AirDropReceiverFlags.SUPPORTS_DISCOVER_MAYBE
-        )
+        # Apple's default flags (0x3fb) without SUPPORTS_DVZIP. Apple senders use DVZip
+        # regardless, and the receiver decodes it.
+        self.flags = 0x3FB & ~AirDropReceiverFlags.SUPPORTS_DVZIP
+        # DROPPERTINO_FLAGS overrides the advertised capability flags (e.g. 0x3fb)
+        if os.environ.get("DROPPERTINO_FLAGS"):
+            self.flags = int(os.environ["DROPPERTINO_FLAGS"], 0)
 
-        self.root_ca_file = resource_filename("opendrop", "certs/apple_root_ca.pem")
+        self.root_ca_file = resource_filename("droppertino", "certs/apple_root_ca.pem")
         if not os.path.exists(self.root_ca_file):
             raise FileNotFoundError(
                 f"Need Apple root CA certificate: {self.root_ca_file}"

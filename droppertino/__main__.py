@@ -17,15 +17,6 @@ You should have received a copy of the GNU General Public License
 along with this program.  If not, see <https://www.gnu.org/licenses/>.
 """
 
-import logging
-import os
-import platform
+from droppertino import cli
 
-__version__ = "0.13.0"
-
-if platform.system() == "Darwin":
-    dyld_path = os.environ.get("DYLD_LIBRARY_PATH", "")  # save old path
-    archive_path = "/usr/local/opt/libarchive/lib"
-    os.environ["DYLD_LIBRARY_PATH"] = f"{dyld_path}:{archive_path}"
-
-logger = logging.getLogger(__name__)
+cli.main()

@@ -1,0 +1,15 @@
+#!/bin/bash
+# airdrop on|off|toggle|status|restore|log   (macOS-style AirDrop receiving)
+STATE="$HOME/.config/airdrop/state"
+is_on() { systemctl is-active -q airdrop-link.service && systemctl --user is-active -q airdrop-receiver.service; }
+on()  { systemctl start airdrop-link.service && systemctl --user start airdrop-receiver.service && echo on > "$STATE"; }
+off() { systemctl --user stop airdrop-receiver.service; systemctl stop airdrop-link.service; echo off > "$STATE"; }
+case "${1:-status}" in
+    on) on ;;
+    off) off ;;
+    toggle) if is_on; then off; else on; fi ;;
+    status) if is_on; then echo on; else echo off; exit 1; fi ;;
+    restore) [ "$(cat "$STATE" 2>/dev/null)" = on ] && on; exit 0 ;;
+    log) journalctl -b --no-pager -n 30 -u airdrop-link.service; journalctl --user -b --no-pager -n 30 -u airdrop-receiver.service ;;
+    *) echo "usage: airdrop on|off|toggle|status|restore|log"; exit 2 ;;
+esac

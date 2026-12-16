@@ -1,118 +1,88 @@
-# OpenDrop: an Open Source AirDrop Implementation
+# Droppertino
 
-[![Release](https://img.shields.io/pypi/v/opendrop?color=%23EC6500&label=release)](https://pypi.org/project/opendrop/)
-[![Language grade](https://img.shields.io/lgtm/grade/python/github/seemoo-lab/opendrop?label=code%20quality)](https://lgtm.com/projects/g/seemoo-lab/opendrop/context:python)
+![Status](https://img.shields.io/badge/status-personal%20project-blue)
+![Python](https://img.shields.io/badge/python-3-brightgreen)
+![License](https://img.shields.io/badge/license-GPLv3-blue)
 
-*OpenDrop* is a command-line tool that allows sharing files between devices directly over Wi-Fi. Its unique feature is that it is protocol-compatible with Apple AirDrop which allows to share files with Apple devices running iOS and macOS. 
-~~Currently (and probably also for the foreseeable future), OpenDrop only supports sending to Apple devices that are discoverable by *everybody* as the default *contacts only* mode requires [Apple-signed certificates](https://www.apple.com/certificateauthority/pdf/Apple_AAI_CPS_v6.1.pdf).~~
-We support contacts-only devices by using extracted AirDrop credentials (keys and certificates) from macOS via our [keychain extractor](https://github.com/seemoo-lab/airdrop-keychain-extractor).
+Send and receive files, folders, photos, and links between Linux and nearby Macs and iPhones over AirDrop.
 
-## Disclaimer
+Droppertino is a fork of [OpenDrop](https://github.com/seemoo-lab/opendrop). It runs as a command-line tool, with optional desktop integration for Linux.
 
-OpenDrop is experimental software and is the result of reverse engineering efforts by the [Open Wireless Link](<<DISCLAIMER: The former owlink website is no longer associated with this project, please disregard it.>>) project.
-Therefore, it does not support all features of AirDrop or might be incompatible with future AirDrop versions.
-OpenDrop is not affiliated with or endorsed by Apple Inc. Use this code at your own risk.
+> **Personal project.** Droppertino covers one personal setup. Forks and pull requests are welcome. Maintenance and support aren't promised.
 
+## Features
+
+- **Receive.** The Linux PC appears in the AirDrop sheet on Macs and iPhones. Files, folders, photos, videos, and links arrive in a folder you choose.
+- **Send.** Find nearby Apple devices and send them files, folders, or a link. Several items go as one transfer.
+- **Accept or decline.** An optional hook asks before each transfer and shows a notification when files arrive.
+- **Share sheet.** Right-click files in Dolphin and choose *Share with AirDrop* (see [contrib/linux](contrib/linux)).
 
 ## Requirements
 
-To achieve compatibility with Apple AirDrop, OpenDrop requires the target platform to support a specific Wi-Fi link layer.
-In addition, it requires Python >=3.6 as well as several libraries.
+| Requirement | Details |
+|---|---|
+| Linux | With [OWL](https://github.com/seemoo-lab/owl), an open implementation of Apple Wireless Direct Link (AWDL) |
+| Wi-Fi card | Supports monitor mode and frame injection. Cards without active monitor mode (such as rtw89) need the hidden access point in [contrib/linux](contrib/linux). |
+| Python | Python 3 with [libarchive](https://www.libarchive.org) |
+| Apple devices | AirDrop set to **Everyone**. Contacts Only isn't supported. |
 
-**Apple Wireless Direct Link.**
-As AirDrop exclusively runs over Apple Wireless Direct Link (AWDL), OpenDrop is only supported on macOS or on Linux systems running an open re-implementation of AWDL such as [OWL](https://github.com/seemoo-lab/owl).
+Known to work: Arch Linux with a Realtek RTL8851BE (rtw89), sending to and receiving from macOS 27 and iPhone.
 
-**Libraries.**
-OpenDrop relies on a current version of [libarchive](https://www.libarchive.org).
-macOS ships with a rather old version, so you will need to install a newer version, for example, via [Homebrew](https://brew.sh):
-```bash
-brew install libarchive
-```
-OpenDrop automatically sets `DYLD_LIBRARY_PATH` to look for the Homebrew version. You may need to update the variable yourself if you install the libraries differently.
+## Install
 
-Linux distributions should ship with more up-to-date versions, so this won't be necessary.
-
-
-## Installation 
-
-Installation of the Python package [release](https://pypi.org/project/opendrop/) is straightforward using `pip3`:
-```
-pip3 install opendrop
+```sh
+git clone https://github.com/codedgar/droppertino.git
+cd droppertino
+python3 -m venv .venv
+.venv/bin/pip install .
 ```
 
-You can also install the current development version by first cloning this repository, and then installing it via `pip3`:
-```
-git clone https://github.com/seemoo-lab/opendrop.git
-pip3 install ./opendrop
-```
+## Commands
 
+Start OWL first, so the `awdl0` interface is up.
 
-## Usage
+| Command | What it does |
+|---|---|
+| `droppertino receive -i awdl0 -n "Linux PC"` | Appear in AirDrop and receive files |
+| `droppertino find -i awdl0` | List nearby Apple devices |
+| `droppertino send -i awdl0 -r 0 -f photo.jpg` | Send a file to device 0 from the list |
+| `droppertino send -i awdl0 -r 0 -f Photos -f notes.txt` | Send a folder and a file as one transfer |
+| `droppertino send -i awdl0 -r 0 -f https://example.com --url` | Send a link |
 
-We briefly explain how to send and receive files using `opendrop`.
-To see all command line options, run `opendrop -h`.
+Options:
 
-### Sending a File or a Link
+| Flag | Description |
+|---|---|
+| `-i`, `--interface` | AWDL interface (default `awdl0`) |
+| `-n`, `--name` | Name shown in the AirDrop sheet |
+| `-m`, `--model` | Model id to advertise (default `MacBookPro18,3`) |
+| `-r`, `--receiver` | Device to send to: index, id, or name from `find` |
+| `-f`, `--file` | File, folder, or link to send. Repeat for several items. |
+| `-u`, `--url` | Send `-f` as a link |
+| `-d`, `--debug` | Write debug output to `~/.droppertino/debug` |
 
-Sending a file is typically a two-step procedure. You first discover devices in proximity using the `find` command.
-Stop the process once you have found the receiver.
-```
-$ opendrop find
-Looking for receivers. Press Ctrl+C to stop ...
-Found  index 0  ID eccb2f2dcfe7  name John’s iPhone
-Found  index 1  ID e63138ac6ba8  name Jane’s MacBook Pro
-```
-You can then `send` a file (or link, see below) using 
-```
-$ opendrop send -r 0 -f /path/to/some/file
-Asking receiver to accept ...
-Receiver accepted
-Uploading file ...
-Uploading has been successful
-```
-Instead of the `index`, you can also use `ID` or `name`.
-OpenDrop will try to interpret the input in the order (1) `index`, (2) `ID`, and (3) `name` and fail if no match was found.
+## Receiving settings
 
-**Sending a web link.** Since v0.13, OpenDrop supports sending web links, i.e., URLs, so that receiving Apple devices will immediately open their browser upon accepting. 
-(Note that OpenDrop _receivers_ still only support receiving regular files.)
+Set these environment variables before `droppertino receive`.
 
-```
-$ opendrop send -r 0 -f <<DISCLAIMER: The former owlink website is no longer associated with this project, please disregard it.>> --url
-```
+| Variable | What it does |
+|---|---|
+| `AIRDROP_DIR` | Folder for received files (default: the current folder) |
+| `AIRDROP_ASK_HOOK` | Program to run before each transfer. It reads the request as JSON on stdin. Exit code 0 accepts. Without a hook, every transfer is accepted. |
+| `AIRDROP_DONE_HOOK` | Program to run after files are saved or a link arrives. It reads the details as JSON on stdin. |
+| `DROPPERTINO_FLAGS` | Capability flags to advertise (default `0x3f9`) |
+| `OPENSSL_CONF` | Path to [openssl-airdrop.cnf](contrib/linux/user/openssl-airdrop.cnf). It matches the key exchange Apple devices offer first, which shortens the connection setup. |
 
-### Receiving Files
+## Linux desktop setup
 
-Receiving is much easier. Simply use the `receive` command. OpenDrop will accept all incoming files automatically and put received files in the current directory.
-```
-$ opendrop receive
-```
+[contrib/linux](contrib/linux) has an always-on setup for systemd. It covers the Wi-Fi link, the receiver service, and Accept/Decline notifications. It also adds the Dolphin share sheet and an `airdrop on|off` command. [contrib/owl](contrib/owl) has a patch that lets OWL run on cards without active monitor mode.
 
+## Credits and license
 
-## Current Limitations/TODOs
+Droppertino is a fork of [OpenDrop](https://github.com/seemoo-lab/opendrop) by Milan Stute, Alexander Heinrich, and the [Secure Mobile Networking Lab](https://www.seemoo.tu-darmstadt.de) at TU Darmstadt. It includes the sender changes from [OpenDrop PR #136](https://github.com/seemoo-lab/opendrop/pull/136). OpenDrop comes from the paper [*A Billion Open Interfaces for Eve and Mallory*](https://usenix.org/conference/usenixsecurity19/presentation/stute) (USENIX Security 2019). For research use, cite it with [CITATION.cff](CITATION.cff).
 
-OpenDrop is the result of a research project and, thus, has several limitations (non-exhaustive list below). I do not have the capacity to work on them myself but am happy to provide assistance if somebody else want to take them on.
+Changes from OpenDrop are listed in [CHANGES.md](CHANGES.md). The original OpenDrop README is in [docs/OPENDROP_README.md](docs/OPENDROP_README.md).
 
-* *Triggering macOS/iOS receivers via Bluetooth Low Energy.* Apple devices start their AWDL interface and AirDrop server only after receiving a custom advertisement via Bluetooth LE (see USENIX paper for details). This means, that Apple AirDrop receivers may not be discovered even if they are discoverable by *everyone*.
+Licensed under the [GNU General Public License v3.0](LICENSE).
 
-* *Sender/Receiver authentication and connection state.* Currently, there is no peer authentication as in Apple's AirDrop, in particular, (1) OpenDrop does not verify that the TLS certificate is signed by [Apple's root](opendrop/certs/apple_root_ca.pem) and (2) that the Apple ID validation record is correct (see USENIX paper for details). In addition, OpenDrop automatically accepts any file that it receives due to a missing connection state.
-
-* *Sending multiple files.* Apple AirDrop supports sending multiple files at once, OpenDrop does not (would require adding more files to the archive, modify HTTP /Ask request, etc.).
-
-* *Receiver compatibility for file uploads.* The `/Upload` wire format changed at some point after this project was originally written (plain gzip+CPIO was replaced with Apple's proprietary DVZip format as the default for receivers that advertise support for it). OpenDrop now detects this via the receiver's discovery flags and uses DVZip when supported, falling back to the original plain-gzip format otherwise. The DVZip path has been verified against current-generation iPadOS hardware (Contacts Only mode, November 2026); the gzip fallback for older receivers that don't advertise DVZip support has only been verified at the unit level, not against real pre-DVZip hardware.
-
-
-## Our Papers
-
-* Alexander Heinrich, Matthias Hollick, Thomas Schneider, Milan Stute, and Christian Weinert. **PrivateDrop: Practical Privacy-Preserving Authentication for Apple AirDrop.** *30th USENIX Security Symposium (USENIX Security ’21)*, August 14–16, 2019, virtual Event. [Paper](https://www.usenix.org/conference/usenixsecurity21/presentation/heinrich) [Website](https://privatedrop.github.io) [Code](https://github.com/seemoo-lab/privatedrop)
-* Milan Stute, Sashank Narain, Alex Mariotto, Alexander Heinrich, David Kreitschmann, Guevara Noubir, and Matthias Hollick. **A Billion Open Interfaces for Eve and Mallory: MitM, DoS, and Tracking Attacks on iOS and macOS Through Apple Wireless Direct Link.** *28th USENIX Security Symposium (USENIX Security ’19)*, August 14–16, 2019, Santa Clara, CA, USA. [Paper](https://www.usenix.org/conference/usenixsecurity19/presentation/stute)
-
-
-## Authors
-
-* **Milan Stute** ([email](mailto:mstute@seemoo.tu-darmstadt.de), [web](https://seemoo.de/mstute))
-* **Alexander Heinrich**
-
-
-## License
-
-OpenDrop is licensed under the [**GNU General Public License v3.0**](LICENSE).
+Droppertino isn't affiliated with or endorsed by Apple Inc. AirDrop is a trademark of Apple Inc.

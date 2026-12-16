@@ -1,0 +1,10 @@
+[Unit]
+Description=AirDrop Wi-Fi link (OWL/AWDL on wlp9s0)
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/lib/airdrop/airdrop-link start
+ExecStopPost=/usr/local/lib/airdrop/airdrop-link stop
+Restart=on-failure
+RestartSec=3

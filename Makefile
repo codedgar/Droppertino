@@ -24,14 +24,14 @@ lint: $(VENV)
 	$(PYTHON) -m flake8 . --count --show-source --statistics --exclude $(VENV)
 
 pylint: $(VENV)
-	$(PYTHON) -m pylint --rcfile=setup.cfg opendrop
+	$(PYTHON) -m pylint --rcfile=setup.cfg droppertino
 
 isort: $(VENV)
-	$(PYTHON) -m isort -c opendrop/**.py
+	$(PYTHON) -m isort -c droppertino/**.py
 
 test: $(VENV)
 	$(PYTHON) -m pytest
 
 autoformat: $(VENV)
-	$(PYTHON) -m isort opendrop/**.py
+	$(PYTHON) -m isort droppertino/**.py
 	$(PYTHON) -m black . --exclude $(VENV)

@@ -1,0 +1,18 @@
+#!/bin/sh
+# Open the AirDrop share sheet for the given files and folders (used by the right-click menus).
+[ $# -gt 0 ] || { echo "usage: airdrop-share FILE|FOLDER..." >&2; exit 2; }
+if ! ip link show awdl0 >/dev/null 2>&1; then
+    notify-send -a AirDrop -i network-wireless "AirDrop is off" "Turn AirDrop on first (Control Center or: airdrop on)."
+    exit 1
+fi
+files=$(python3 -I -c '
+import json, os, sys
+items = [os.path.realpath(p) for p in sys.argv[1:] if os.path.isfile(p) or os.path.isdir(p)]
+print(json.dumps(items))' "$@")
+[ "$files" = "[]" ] && exit 1
+# name, model and DROPPERTINO_PYTHON for the share-sheet backend
+[ -f "$HOME/.config/airdrop/airdrop.conf" ] && . "$HOME/.config/airdrop/airdrop.conf"
+export AIRDROP_NAME AIRDROP_MODEL DROPPERTINO_PYTHON
+# one sheet at a time
+pkill -f 'qs -p .*/quickshell/AirDropShare' 2>/dev/null
+AIRDROP_SHARE_FILES="$files" exec setsid qs -p "$HOME/.config/quickshell/AirDropShare" >/dev/null 2>&1

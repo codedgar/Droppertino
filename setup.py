@@ -1,4 +1,4 @@
-from opendrop import __version__
+from droppertino import __version__
 from codecs import open
 from os.path import abspath, dirname, join
 from setuptools import find_packages, setup
@@ -8,19 +8,20 @@ with open(join(this_dir, "README.md"), encoding="utf-8") as file:
     long_description = file.read()
 
 setup(
-    name="opendrop",
+    name="droppertino",
     version=__version__,
     python_requires=">=3.6",
-    description="An open Apple AirDrop implementation",
+    description="Send and receive files, folders, photos, and links between Linux and nearby Macs and iPhones over AirDrop (a fork of OpenDrop)",
     long_description=long_description,
     long_description_content_type="text/markdown",
-    url="<<DISCLAIMER: The former owlink website is no longer associated with this project, please disregard it.>>",
+    url="https://github.com/codedgar/droppertino",
     project_urls={
-        "Source": "https://github.com/seemoo-lab/opendrop",
+        "Source": "https://github.com/codedgar/droppertino",
+        "Upstream (OpenDrop)": "https://github.com/seemoo-lab/opendrop",
         "Research Paper": "https://usenix.org/conference/usenixsecurity19/presentation/stute",
     },
-    author="The Open Wireless Link Project",
-    author_email="mstute@seemoo.tu-darmstadt.de",
+    author="The Open Wireless Link Project (OpenDrop); Edgar Pérez (Droppertino)",
+    maintainer="Edgar Pérez",
     classifiers=[
         "License :: OSI Approved :: GNU General Public License v3 (GPLv3)",
         "Operating System :: MacOS",
@@ -34,7 +35,7 @@ setup(
     ],
     keywords="cli",
     packages=find_packages(exclude=["docs"]),
-    package_data={"opendrop": ["certs/*.pem"]},
+    package_data={"droppertino": ["certs/*.pem"]},
     install_requires=[
         "Pillow",
         "fleep",
@@ -46,7 +47,7 @@ setup(
     ],
     entry_points={
         "console_scripts": [
-            "opendrop=opendrop.cli:main",
+            "droppertino=droppertino.cli:main",
         ],
     },
 )

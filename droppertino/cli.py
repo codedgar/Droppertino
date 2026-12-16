@@ -40,7 +40,10 @@ class AirDropCli:
     def __init__(self, args):
         parser = argparse.ArgumentParser()
         parser.add_argument("action", choices=["receive", "find", "send"])
-        parser.add_argument("-f", "--file", help="File to be sent")
+        parser.add_argument(
+            "-f", "--file", action="append",
+            help="File or folder to be sent (repeat -f to send several as one transfer)",
+        )
         parser.add_argument(
             "-u", "--url", help="'-f,--file is a URL", action="store_true"
         )
@@ -102,8 +105,10 @@ class AirDropCli:
             else:  # args.action == 'send'
                 if args.file is None:
                     parser.error("Need -f,--file when using send")
-                if not os.path.isfile(args.file) and not args.url:
-                    parser.error("File in -f,--file not found")
+                if not args.url and not all(
+                    os.path.isfile(f) or os.path.isdir(f) for f in args.file
+                ):
+                    parser.error("File or folder in -f,--file not found")
                 self.file = args.file
                 self.is_url = args.url
                 if args.receiver is None:
@@ -212,12 +217,12 @@ class AirDropCli:
 
     def _get_receiver_info(self):
         if not os.path.exists(self.config.discovery_report):
-            logger.error("No discovery report exists, please run 'opendrop find' first")
+            logger.error("No discovery report exists, please run 'droppertino find' first")
             return None
         age = time.time() - os.path.getmtime(self.config.discovery_report)
         if age > 60:  # warn if report is older than a minute
             logger.warning(
-                f"Old discovery report ({age:.1f} seconds), consider running 'opendrop find' again"
+                f"Old discovery report ({age:.1f} seconds), consider running 'droppertino find' again"
             )
         with open(self.config.discovery_report, "r") as f:
             infos = json.load(f)
@@ -241,6 +246,6 @@ class AirDropCli:
                 return info
         # (fail)
         logger.error(
-            "Receiver does not exist (check -r,--receiver format or try 'opendrop find' again"
+            "Receiver does not exist (check -r,--receiver format or try 'droppertino find' again"
         )
         return None

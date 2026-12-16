@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Service
+MimeType=all/all;
+X-KDE-ServiceTypes=KonqPopupMenu/Plugin
+X-KDE-Priority=TopLevel
+Actions=airdrop
+
+[Desktop Action airdrop]
+Name=Share with AirDrop
+Icon=airdrop
+Exec=airdrop-share %F

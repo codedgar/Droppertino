@@ -1,0 +1,10 @@
+#!/bin/bash
+# Runs the Droppertino receiver for the airdrop-receiver user service. Settings: ~/.config/airdrop/airdrop.conf
+. "$HOME/.config/airdrop/airdrop.conf"
+for i in $(seq 1 60); do ip link show awdl0 >/dev/null 2>&1 && break; sleep 1; done
+ip link show awdl0 >/dev/null 2>&1 || { echo "awdl0 not up (is airdrop-link.service running?)"; exit 1; }
+export AIRDROP_DIR AIRDROP_ASK_TIMEOUT DROPPERTINO_FLAGS="$AIRDROP_FLAGS"
+export AIRDROP_ASK_HOOK="$HOME/.local/bin/airdrop-ask" AIRDROP_DONE_HOOK="$HOME/.local/bin/airdrop-done"
+export OPENSSL_CONF="$HOME/.config/airdrop/openssl-airdrop.cnf"
+mkdir -p "$AIRDROP_DIR"; cd "$AIRDROP_DIR" || exit 1
+exec "${DROPPERTINO_BIN:-droppertino}" receive -i awdl0 -n "$AIRDROP_NAME" -m "$AIRDROP_MODEL"

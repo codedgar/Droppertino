@@ -1,0 +1,7 @@
+[Unit]
+Description=AirDrop receiver (Droppertino on awdl0)
+
+[Service]
+ExecStart=%h/.local/bin/airdrop-receiver
+Restart=on-failure
+RestartSec=3
