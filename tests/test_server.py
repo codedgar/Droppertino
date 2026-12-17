@@ -87,7 +87,20 @@ def _chunked(body, size=1000):
     return out + b"0\r\n\r\n"
 
 
-def _run(method, headers, body, config=None):
+def _accept(size=0, is_dir=False):
+    """Record an accepted Ask, as handle_ask does, and return its TransferID."""
+    import time
+    import uuid
+
+    tid = str(uuid.uuid4())
+    files = [{"name": "x", "size": size, "type": "", "is_dir": is_dir}]
+    _TRANSFERS[tid] = (time.monotonic(), {"sender": "Test Mac", "files": files})
+    return tid
+
+
+def _run(method, headers, body, config=None, ask=True):
+    if method == "Upload" and ask and "TransferID" not in headers:
+        headers = {**headers, "TransferID": _accept(size=len(body))}
     handler = AirDropServerHandler.__new__(AirDropServerHandler)
     handler.rfile = io.BytesIO(body)
     handler.wfile = io.BytesIO()
@@ -203,6 +216,7 @@ def test_upload_concurrent_not_blocked(tmp_path, monkeypatch):
         h.rfile, h.wfile = handler_rfile, io.BytesIO()
         h.headers = email.message_from_string(
             f"Content-Type: application/x-cpio\r\nContent-Length: {len(slow_body)}\r\n"
+            f"TransferID: {_accept(size=len(slow_body))}\r\n"
         )
         h.request_version, h.requestline, h.command = "HTTP/1.1", "POST /Upload HTTP/1.1", "POST"
         h.path, h.client_address, h.close_connection, h.config = "/Upload", ("::1", 0), False, None
@@ -251,7 +265,9 @@ def test_upload_without_final_chunk(tmp_path, monkeypatch, fmt, ctype):
     def run():
         h = AirDropServerHandler.__new__(AirDropServerHandler)
         h.rfile, h.wfile = os.fdopen(r, "rb"), io.BytesIO()
-        h.headers = email.message_from_string(f"Content-Type: {ctype}\r\nTransfer-Encoding: chunked\r\n")
+        h.headers = email.message_from_string(
+            f"Content-Type: {ctype}\r\nTransfer-Encoding: chunked\r\nTransferID: {_accept(size=len(body))}\r\n"
+        )
         h.request_version, h.requestline, h.command = "HTTP/1.1", "POST /Upload HTTP/1.1", "POST"
         h.path, h.client_address, h.close_connection, h.config = "/Upload", ("::1", 0), False, None
         h.handle_upload()
@@ -263,3 +279,42 @@ def test_upload_without_final_chunk(tmp_path, monkeypatch, fmt, ctype):
     os.close(w)
     assert results.get("status") == 200, "upload waited for the final chunk"
     assert sorted(os.listdir(tmp_path)) == ["note.txt", "photo.jpg"]
+
+
+def test_upload_needs_accepted_ask(tmp_path, monkeypatch):
+    """An upload is refused unless its TransferID names an Ask that was accepted."""
+    monkeypatch.setenv("AIRDROP_DIR", str(tmp_path))
+    body = _cpio({"pushed.txt": b"hi"})
+    headers = {"Content-Type": "application/x-cpio", "Content-Length": str(len(body))}
+    assert _run("Upload", headers, body, ask=False) == 403
+    assert _run("Upload", {**headers, "TransferID": "never-asked"}, body) == 403
+    tid = _accept(size=len(body))
+    assert _run("Upload", {**headers, "TransferID": tid}, body) == 200
+    assert _run("Upload", {**headers, "TransferID": tid}, body) == 403  # used once
+    assert os.listdir(tmp_path) == ["pushed.txt"]
+
+
+def test_upload_after_ask_expired(tmp_path, monkeypatch):
+    import droppertino.server as server
+
+    monkeypatch.setenv("AIRDROP_DIR", str(tmp_path))
+    monkeypatch.setattr(server, "_TRANSFER_TTL", -1)
+    body = _cpio({"late.txt": b"hi"})
+    headers = {"Content-Type": "application/x-cpio", "Content-Length": str(len(body))}
+    assert _run("Upload", headers, body) == 403
+    assert os.listdir(tmp_path) == []
+
+
+def test_upload_larger_than_announced(tmp_path, monkeypatch):
+    monkeypatch.setenv("AIRDROP_DIR", str(tmp_path))
+    body = _cpio({"big.bin": os.urandom((16 << 20) + 200_000)})
+    headers = {"Content-Type": "application/x-cpio", "Content-Length": str(len(body)), "TransferID": _accept(size=1000)}
+    assert _run("Upload", headers, body) == 500
+    assert os.listdir(tmp_path) == []  # spool removed
+
+
+def test_upload_folder_without_size_has_no_limit():
+    from droppertino.server import _upload_limit
+
+    assert _upload_limit({"files": [{"name": "f", "size": 0, "type": "", "is_dir": True}]}) is None
+    assert _upload_limit({"files": [{"name": "a", "size": 1000, "type": "", "is_dir": False}]}) == 1100 + (16 << 20)

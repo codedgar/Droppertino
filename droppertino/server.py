@@ -199,6 +199,17 @@ _TRANSFER_TTL = 600
 _EXTRACT_LOCK = threading.Lock()
 
 
+def _upload_limit(info):
+    """Most bytes an upload may hold: the sizes the Ask announced plus room for archive headers.
+
+    None (no limit) when a folder is announced without a size."""
+    files = info.get("files") or []
+    if any(f["is_dir"] and not f["size"] for f in files):
+        return None
+    total = sum(f["size"] for f in files if isinstance(f["size"], int) and f["size"] > 0)
+    return total + total // 10 + (16 << 20)
+
+
 def _unique_path(directory, name):
     base, ext = os.path.splitext(name)
     candidate, n = os.path.join(directory, name), 2
@@ -572,6 +583,14 @@ class AirDropServerHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
 
+        # Only an upload that follows an accepted /Ask is taken, once, before it expires.
+        accepted_at, info = _TRANSFERS.pop(self.headers.get("TransferID", ""), (None, None))
+        if accepted_at is None or time.monotonic() - accepted_at > _TRANSFER_TTL:
+            logger.warning(f"Upload from {self.client_address[0]} without an accepted Ask")
+            self._send_empty(403)
+            return
+        limit = _upload_limit(info)
+
         # Apple senders stream the body chunked; OpenDrop's own client sends Content-Length.
         if self.headers.get("transfer-encoding", "").lower() == "chunked":
             reader = _HTTPChunkedReader(self.rfile)
@@ -590,7 +609,6 @@ class AirDropServerHandler(BaseHTTPRequestHandler):
         logger.info(f"Receiving file(s) ({content_type}) ...")
         start = time.time()
         source = _DVZipReader(reader) if content_type == "application/x-dvzip" else reader
-        info = _TRANSFERS.pop(self.headers.get("TransferID", ""), (0, {}))[1]
 
         # The body is first spooled to a private staging dir, so concurrent uploads (say an
         # iPhone and a Mac at once) read their bodies in parallel. Only the extraction runs
@@ -604,11 +622,15 @@ class AirDropServerHandler(BaseHTTPRequestHandler):
         try:
             spool = os.path.join(staging, ".body")
             tracker = _CpioEndTracker()
+            written = 0
             with open(spool, "wb") as fh:
                 while not tracker.done:
                     data = source.read(1 << 16)
                     if not data:
                         break
+                    written += len(data)
+                    if limit is not None and written > limit:
+                        raise ValueError(f"upload is larger than the {limit} bytes the Ask announced")
                     fh.write(data)
                     tracker.feed(data)
             os.mkdir(os.path.join(staging, "files"))
